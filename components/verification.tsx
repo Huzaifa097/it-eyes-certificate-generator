@@ -4,6 +4,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { BadgeCheck, ScanLine, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { messages, type Locale } from "@/lib/locales";
 
 type Result = { status: "found"; id: string } | { status: "invalid" | "missing" | "offline" };
 
@@ -33,7 +34,8 @@ async function check(value: string, signal?: AbortSignal): Promise<Result> {
   }
 }
 
-export function Verification() {
+export function Verification({ locale }: { locale: Locale }) {
+  const text = messages[locale].verify;
   const [value, setValue] = useState("");
   const [result, setResult] = useState<Result | null>(null);
   const [loading, setLoading] = useState(false);
@@ -74,20 +76,20 @@ export function Verification() {
   return <main className="verify-page">
     <div className="verify-card">
       <span className="feature-icon"><ScanLine size={23} /></span>
-      <h1>Verify a certificate.</h1>
-      <p>Scan the QR code on the certificate or paste its verification link below.</p>
+      <h1>{text.title}</h1>
+      <p>{text.instructions}</p>
       <form onSubmit={submit}>
-        <label className="field"><span>Verification link or token</span><Input required value={value} type="password" maxLength={1024}
-          autoComplete="off" spellCheck={false} placeholder="Paste the link or token" onChange={(event) => setValue(event.target.value)} /></label>
-        <Button disabled={loading} type="submit"><ShieldCheck /> {loading ? "Checking…" : "Check certificate"}</Button>
+        <label className="field"><span>{text.field}</span><Input required dir="ltr" value={value} type="password" maxLength={1024}
+          autoComplete="off" spellCheck={false} placeholder={text.placeholder} onChange={(event) => setValue(event.target.value)} /></label>
+        <Button disabled={loading} type="submit"><ShieldCheck /> {loading ? text.checking : text.submit}</Button>
       </form>
       <div role="status" aria-live="polite">
-        {!loading && result?.status === "found" && <div className="verified"><BadgeCheck size={22} /><div><strong>Certificate ID registered</strong><p>{result.id}</p></div></div>}
-        {!loading && result?.status === "missing" && <p className="error-message">No record matches this verification link.</p>}
-        {!loading && result?.status === "invalid" && <p className="error-message">Enter a valid verification link from this site or a 64-character token.</p>}
-        {!loading && result?.status === "offline" && <p className="error-message">Verification is temporarily unavailable. Try again shortly.</p>}
+        {!loading && result?.status === "found" && <div className="verified"><BadgeCheck size={22} /><div><strong>{text.found}</strong><p><bdi dir="ltr">{result.id}</bdi></p></div></div>}
+        {!loading && result?.status === "missing" && <p className="error-message">{text.missing}</p>}
+        {!loading && result?.status === "invalid" && <p className="error-message">{text.invalid}</p>}
+        {!loading && result?.status === "offline" && <p className="error-message">{text.offline}</p>}
       </div>
-      <p className="verify-privacy">For privacy, verification shows only the registered ID. Compare it with the ID printed on the certificate.</p>
+      <p className="verify-privacy">{text.privacy}</p>
     </div>
   </main>;
 }

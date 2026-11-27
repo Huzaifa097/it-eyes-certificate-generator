@@ -4,11 +4,11 @@ A free, self-hosted certificate studio for schools, colleges, academies and trai
 
 ## Features
 
-- Three templates with live preview, custom ink and paper colours, image backgrounds, institution logos, signatures, and custom fonts.
+- Five templates (Distinction, Modern, Laureate, Scholar and Horizon) with live preview, custom ink and paper colours, image backgrounds, institution logos, signatures, and custom fonts.
 - Local CSV import for up to 200 recipients. Each recipient can override the achievement text and award date.
 - A4 landscape PDF and 3600 × 2550 PNG. Bulk exports include one file per recipient in a ZIP.
 - Random certificate IDs, optional QR verification, and a persistent SQLite registry.
-- Responsive layout, automatic or manual light and dark themes, keyboard controls, and reduced-motion support.
+- English and Urdu UI, right-to-left layouts and certificate exports, automatic or manual light and dark themes, keyboard controls, and reduced-motion support.
 - Fictional sample certificate, a sample batch, and an [example CSV](public/examples/recipients.csv).
 
 ## Screenshots
@@ -28,7 +28,7 @@ npm ci
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000). Start with **Try the demo** to work with fictional data. You can design and download certificates without configuring a database or issuer key.
+Open [http://localhost:3000](http://localhost:3000). Choose **English** or **اردو** from the header and start with **Try the demo** to work with fictional data. The language sets the interface and printed labels. Your own text and uploads remain in the draft when you switch languages. Select **Load sample** for an example in the current language. You can design and download certificates without configuring a database or issuer key.
 
 ### Issue a batch
 
@@ -54,7 +54,7 @@ openssl rand -hex 32
 
 Set the generated value as `ISSUER_KEY` in `.env.local`, restart the server, and open the studio at the exact origin configured in `CERTIFICATE_PUBLIC_ORIGIN`. Enable **QR verification** and enter the issuer key. The downloaded QR links to the verification page. The loopback URL is reachable on the same computer. Use your real HTTPS origin for links recipients need to scan on another device.
 
-Student names, award details, and uploaded assets stay in the browser. The registry stores a certificate ID and a one-way hash of the QR token. Anyone with the link can confirm the registered ID and compare it to the printed ID. Organisations must check the certificate content with the issuer when identity or award details matter.
+Student names, award details, and uploaded assets stay in the browser. The registry stores a certificate ID and a one-way hash of the QR token. Anyone with the link can confirm the registered ID and compare it to the printed ID. Organisations must check the certificate content with the issuer when identity or award details matter. For issuance, recipient checks, and troubleshooting, see the [verification guide](docs/VERIFICATION.md).
 
 ## Checks
 

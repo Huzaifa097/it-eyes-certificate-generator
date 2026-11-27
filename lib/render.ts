@@ -1,5 +1,15 @@
-import type { Certificate } from "./certificates";
-import { isDate, templates } from "./certificates";
+import type { Certificate } from "./certificates.ts";
+import { isDate, templates } from "./certificates.ts";
+import { calendarDate, localeDirection, messages, type Locale } from "./locales.ts";
+
+const urduFont = '"Noto Sans Arabic"';
+
+export async function loadCertificateFonts() {
+  await Promise.all([
+    document.fonts.load(`400 24px ${urduFont}`, "سرٹیفکیٹ"),
+    document.fonts.load(`700 24px ${urduFont}`, "سرٹیفکیٹ"),
+  ]);
+}
 
 export const WIDTH = 1200;
 export const HEIGHT = 850;
@@ -56,9 +66,44 @@ function diamond(ctx: CanvasRenderingContext2D, x: number, y: number, size: numb
   ctx.stroke();
 }
 
-function decoration(ctx: CanvasRenderingContext2D, data: Certificate) {
+function decoration(ctx: CanvasRenderingContext2D, data: Certificate, rtl: boolean) {
   ctx.strokeStyle = data.ink;
   ctx.fillStyle = data.ink;
+  if (data.template === "scholar") {
+    ctx.lineWidth = 4;
+    ctx.strokeRect(25, 25, WIDTH - 50, HEIGHT - 50);
+    ctx.lineWidth = 1;
+    ctx.strokeRect(47, 47, WIDTH - 94, HEIGHT - 94);
+    for (const [x, y] of [[47, 47], [WIDTH - 47, 47], [47, HEIGHT - 47], [WIDTH - 47, HEIGHT - 47]]) {
+      ctx.fillRect(x - 5, y - 5, 10, 10);
+      diamond(ctx, x, y, 15);
+    }
+    line(ctx, 160, 120, 350);
+    line(ctx, 690, 120, 350);
+    return;
+  }
+
+  if (data.template === "horizon") {
+    const corners = rtl ? [[0, 0, 1, 1], [WIDTH, HEIGHT, -1, -1]] : [[WIDTH, 0, -1, 1], [0, HEIGHT, 1, -1]];
+    for (const [x, y, dx, dy] of corners) {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.scale(dx, dy);
+      for (const [size, alpha] of [[190, .42], [145, .62], [100, .9]]) {
+        ctx.globalAlpha = alpha;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(size, 0);
+        ctx.lineTo(0, size);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+    ctx.lineWidth = 2;
+    ctx.strokeRect(27, 27, WIDTH - 54, HEIGHT - 54);
+    return;
+  }
+
   if (data.template === "modern") {
     ctx.globalAlpha = 0.12;
     ctx.fillRect(0, 0, WIDTH, 170);
@@ -97,9 +142,12 @@ function decoration(ctx: CanvasRenderingContext2D, data: Certificate) {
 export function drawCertificate(
   canvas: HTMLCanvasElement,
   data: Certificate,
-  options: { scale?: number; id?: string; qr?: HTMLCanvasElement } = {},
+  options: { locale?: Locale; scale?: number; id?: string; qr?: HTMLCanvasElement } = {},
 ) {
   const scale = options.scale ?? 1;
+  const locale = options.locale ?? "en";
+  const labels = messages[locale].certificate;
+  const rtl = localeDirection(locale) === "rtl";
   canvas.width = WIDTH * scale;
   canvas.height = HEIGHT * scale;
   const ctx = canvas.getContext("2d");
@@ -115,10 +163,12 @@ export function drawCertificate(
       image.width * cover, image.height * cover);
     ctx.globalAlpha = 1;
   }
-  decoration(ctx, data);
+  decoration(ctx, data, rtl);
 
-  const font = data.font ? `"${data.font}"` : templates[data.template].serif ? "Georgia, serif" : "Arial, sans-serif";
-  const ui = "Arial, sans-serif";
+  const ui = rtl ? `${urduFont}, Arial, sans-serif` : `Arial, ${urduFont}, sans-serif`;
+  const standardFont = !rtl && templates[data.template].serif ? `Georgia, ${urduFont}, serif` : ui;
+  const font = data.font ? `"${data.font}", ${standardFont}` : standardFont;
+  ctx.direction = localeDirection(locale);
   ctx.textAlign = "center";
   if (data.logo) {
     contain(ctx, data.logo, data.logo.width, data.logo.height, 600, 123, 180, 85);
@@ -131,30 +181,32 @@ export function drawCertificate(
 
   const ink = data.ink;
   ctx.fillStyle = ink;
-  fitText(ctx, (data.institution || "INSTITUTION NAME").toUpperCase(), 188, 17, ui, 760, 700);
-  fitText(ctx, data.title || "Certificate of Completion", 284, 65, font, 1020, 700);
-  fitText(ctx, "P R O U D L Y   P R E S E N T E D   T O", 343, 13, ui, 850, 700);
-  fitText(ctx, data.recipient || "Recipient Name", 443, 71, font, 990);
+  fitText(ctx, (data.institution || labels.institution).toUpperCase(), 188, rtl ? 21 : 17, ui, 760, 700);
+  fitText(ctx, data.title || labels.title, 284, 65, font, 1020, 700);
+  fitText(ctx, rtl ? labels.presented : "P R O U D L Y   P R E S E N T E D   T O", 343, rtl ? 20 : 13, ui, 850, 700);
+  fitText(ctx, data.recipient || labels.recipient, 443, 71, font, 990);
   ctx.lineWidth = 1;
   line(ctx, 460, 470, 280);
-  paragraph(ctx, data.achievement || "Add a description of the achievement or programme.", font, 765);
+  paragraph(ctx, data.achievement || labels.achievement, font, 765);
 
-  const formattedDate = isDate(data.date) ? new Intl.DateTimeFormat("en", { dateStyle: "long", timeZone: "UTC" })
-    .format(new Date(data.date + "T00:00:00Z")) : "Award date";
+  const formattedDate = isDate(data.date) ? calendarDate(data.date, locale) : labels.date;
+  const signatoryX = rtl ? 770 : 430;
+  const dateX = rtl ? 430 : 770;
   if (data.signature) {
-    contain(ctx, data.signature, data.signature.width, data.signature.height, 430, 648, 180, 58);
+    contain(ctx, data.signature, data.signature.width, data.signature.height, signatoryX, 648, 180, 58);
   } else {
-    fitText(ctx, data.signatory || "Authorised signatory", 662, 28, font, 240, 400, 430);
+    fitText(ctx, data.signatory || labels.signatory, 662, 28, font, 240, 400, signatoryX);
   }
-  fitText(ctx, formattedDate, 662, 24, font, 250, 400, 770);
+  fitText(ctx, formattedDate, 662, 24, font, 250, 400, dateX);
   line(ctx, 307, 680, 246);
   line(ctx, 647, 680, 246);
-  fitText(ctx, data.role || "Signatory", 706, 15, ui, 245, 700, 430);
-  fitText(ctx, "Date awarded", 706, 15, ui, 245, 700, 770);
+  fitText(ctx, data.role || labels.role, 706, rtl ? 18 : 15, ui, 245, 700, signatoryX);
+  fitText(ctx, labels.awarded, 706, rtl ? 18 : 15, ui, 245, 700, dateX);
   if (options.qr) {
     ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(options.qr, 1017, 659, 116, 116);
+    ctx.drawImage(options.qr, rtl ? 67 : 1017, 659, 116, 116);
     ctx.imageSmoothingEnabled = true;
   }
-  fitText(ctx, options.id || "CERTIFICATE PREVIEW", 793, 12, ui, 760, 700);
+  if (options.id) ctx.direction = "ltr";
+  fitText(ctx, options.id || labels.preview.toUpperCase(), 793, rtl && !options.id ? 17 : 12, ui, 760, 700);
 }

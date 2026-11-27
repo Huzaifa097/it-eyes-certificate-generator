@@ -1,6 +1,6 @@
 # Deployment and operations
 
-Run one Next.js Node server per institution or trust boundary. Verification needs a public HTTPS origin, a writable persistent local volume, a strong issuer key and regular database backups. Static exports, ephemeral filesystems, and horizontally scaled servers with independent disks are unsuitable for persistent verification. The unverified editor is usable without setting an issuer key.
+Run one Next.js Node server per institution or trust boundary. Verification needs a public HTTPS origin, a writable persistent local volume, a strong issuer key and regular database backups. Static exports, ephemeral filesystems, and horizontally scaled servers with independent disks are unsuitable for persistent verification. The unverified editor is usable without setting an issuer key. See [Certificate verification](VERIFICATION.md) for issuer and recipient instructions.
 
 ## Install and start
 

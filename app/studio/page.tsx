@@ -1,17 +1,21 @@
 import type { Metadata } from "next";
 import { SiteHeader } from "@/components/site-header";
 import { Studio } from "@/components/studio";
-import { templates, type Template } from "@/lib/certificates";
+import { isTemplate } from "@/lib/certificates";
+import { messages } from "@/lib/locales";
+import { getLocale } from "@/lib/request-locale";
 
-export const metadata: Metadata = { title: "Certificate Studio" };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: messages[await getLocale()].studio.studio };
+}
 
 export default async function StudioPage({ searchParams }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const { template, demo } = await searchParams;
-  const initialTemplate = typeof template === "string" && Object.hasOwn(templates, template) ? template as Template : "distinction";
+  const [{ template, demo }, locale] = await Promise.all([searchParams, getLocale()]);
+  const initialTemplate = isTemplate(template) ? template : "distinction";
   return <>
-    <SiteHeader studio />
-    <Studio key={`${initialTemplate}-${demo === "1"}`} initialTemplate={initialTemplate} initialDemo={demo === "1"} />
+    <SiteHeader locale={locale} studio />
+    <Studio key={`${initialTemplate}-${demo === "1"}`} locale={locale} initialTemplate={initialTemplate} initialDemo={demo === "1"} />
   </>;
 }

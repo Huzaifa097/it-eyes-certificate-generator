@@ -60,6 +60,20 @@ try {
   for (const path of ["/studio?demo=1", "/verify", "/examples/recipients.csv"]) {
     assert.equal((await fetch(origin + path)).status, 200);
   }
+  const english = await (await fetch(origin)).text();
+  assert.match(english, /<html lang="en" dir="ltr"/);
+  for (const template of ["scholar", "horizon"]) assert.ok(english.includes(`href="/studio?template=${template}"`));
+  const urduHeaders = { Cookie: "locale=ur" };
+  const urdu = await (await fetch(origin, { headers: urduHeaders })).text();
+  assert.match(urdu, /<html lang="ur" dir="rtl"/);
+  assert.match(urdu, /اپنا ڈیزائن منتخب کریں/);
+  for (const template of ["scholar", "horizon"]) {
+    const studio = await (await fetch(`${origin}/studio?template=${template}&demo=1`, { headers: urduHeaders })).text();
+    assert.match(studio, /<html lang="ur" dir="rtl"/);
+    assert.match(studio, /عائشہ خان/);
+  }
+  const verification = await (await fetch(origin + "/verify", { headers: urduHeaders })).text();
+  assert.match(verification, /تصدیقی لنک یا ٹوکن/);
   assert.equal((await post("/api/certificates", [{ id, token }], { Origin: origin })).status, 403);
   const headers = { Origin: origin, Authorization: "Bearer " + key };
   assert.equal((await post("/api/certificates", [{ id, token }], { ...headers, Origin: "https://untrusted.example" })).status, 403);
@@ -74,7 +88,7 @@ try {
   assert.equal(verified.status, 200);
   assert.equal(verified.headers.get("cache-control"), "private, no-store");
   assert.deepEqual(await verified.json(), { id });
-  console.log("Production smoke passed: routes, authorization, idempotency, verification privacy, restart persistence.");
+  console.log("Production smoke passed: localized routes and templates, authorization, idempotency, verification privacy, restart persistence.");
 } finally {
   await stop(server);
   await rm(directory, { recursive: true, force: true });

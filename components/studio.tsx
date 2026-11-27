@@ -4,19 +4,20 @@ import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type Rea
 import { ArrowDownToLine, ArrowUpRight, Check, FileSpreadsheet, ImagePlus, Layers3, Palette, PenLine, ScanLine, Sparkles, Type, Users, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { blank, isDate, MAX_RECIPIENTS, sample, sampleRecipients, templates, type Certificate, type Recipient, type Template } from "@/lib/certificates";
+import { blankCertificate, isDate, isTemplate, MAX_RECIPIENTS, sampleBatch, sampleCertificate, templates, type Certificate, type Recipient, type Template } from "@/lib/certificates";
 import { parseRecipients } from "@/lib/csv";
 import { createDownloads, createRecord, type ExportFormat } from "@/lib/export";
-import { drawCertificate } from "@/lib/render";
+import { drawCertificate, loadCertificateFonts } from "@/lib/render";
+import { interpolate, messages, type Locale } from "@/lib/locales";
 
 type ImageField = "logo" | "signature" | "background";
 const imageTypes = ["image/png", "image/jpeg", "image/webp"];
 const fields = [
-  ["institution", "Institution", "Northstar Academy", 120],
-  ["title", "Certificate title", "Certificate of Completion", 120],
-  ["recipient", "Recipient name", "Jordan Lee", 120],
-  ["signatory", "Signatory name", "Morgan Ellis", 100],
-  ["role", "Signatory role", "Programme Director", 100],
+  ["institution", 120],
+  ["title", 120],
+  ["recipient", 120],
+  ["signatory", 100],
+  ["role", 100],
 ] as const;
 
 function withTemplate(data: Certificate, template: Template): Certificate {
@@ -31,8 +32,10 @@ function Section({ icon, title, children }: { icon: ReactNode; title: string; ch
   return <section className="studio-section"><h2>{icon}{title}</h2>{children}</section>;
 }
 
-export function Studio({ initialTemplate, initialDemo }: { initialTemplate: Template; initialDemo: boolean }) {
-  const [data, setData] = useState(() => withTemplate(initialDemo ? sample : blank, initialTemplate));
+export function Studio({ locale, initialTemplate, initialDemo }: { locale: Locale; initialTemplate: Template; initialDemo: boolean }) {
+  const { studio: text, certificate: labels } = messages[locale];
+  const sample = sampleCertificate(locale, initialTemplate);
+  const [data, setData] = useState(() => initialDemo ? sample : blankCertificate(locale, initialTemplate));
   const [recipients, setRecipients] = useState<Recipient[]>([]);
   const [previewIndex, setPreviewIndex] = useState(0);
   const [tab, setTab] = useState<"content" | "design" | "recipients">("content");
@@ -53,10 +56,17 @@ export function Studio({ initialTemplate, initialDemo }: { initialTemplate: Temp
   const previewName = selected?.name || data.recipient;
 
   useEffect(() => {
-    if (canvas.current) drawCertificate(canvas.current, {
-      ...data, recipient: previewName, achievement: selected?.achievement || data.achievement, date: selected?.date || data.date,
-    });
-  }, [data, previewName, selected]);
+    let cancelled = false;
+    function draw() {
+      if (cancelled || !canvas.current) return;
+      drawCertificate(canvas.current, {
+        ...data, recipient: previewName, achievement: selected?.achievement || data.achievement, date: selected?.date || data.date,
+      }, { locale });
+    }
+    // Canvas does not wait for a web font on its own.
+    void loadCertificateFonts().then(draw, draw);
+    return () => { cancelled = true; };
+  }, [data, locale, previewName, selected]);
   useEffect(() => () => {
     if (fontFace.current) document.fonts.delete(fontFace.current);
     const versions = uploadVersions.current;
@@ -86,7 +96,7 @@ export function Studio({ initialTemplate, initialDemo }: { initialTemplate: Temp
     const version = ++uploadVersions.current[field];
     setError("");
     if (!imageTypes.includes(file.type) || file.size > 5_000_000) {
-      setError("Choose a PNG, JPEG or WebP image under 5 MB.");
+      setError(text.errors.imageType);
       return;
     }
     setPendingUploads((count) => count + 1);
@@ -98,7 +108,7 @@ export function Studio({ initialTemplate, initialDemo }: { initialTemplate: Temp
       if (image.naturalWidth > 5000 || image.naturalHeight > 5000) throw new Error();
       if (version === uploadVersions.current[field]) update(field, image);
     } catch {
-      if (version === uploadVersions.current[field]) setError("The image could not be loaded. Use an image up to 5000 × 5000 pixels.");
+      if (version === uploadVersions.current[field]) setError(text.errors.imageSize);
     } finally {
       URL.revokeObjectURL(url);
       setPendingUploads((count) => count - 1);
@@ -112,7 +122,7 @@ export function Studio({ initialTemplate, initialDemo }: { initialTemplate: Temp
     const version = ++uploadVersions.current.font;
     setError("");
     if (!/\.(woff2?|ttf|otf)$/i.test(file.name) || file.size > 5_000_000) {
-      setError("Choose a WOFF, WOFF2, TTF or OTF font under 5 MB.");
+      setError(text.errors.fontType);
       return;
     }
     setPendingUploads((count) => count + 1);
@@ -124,7 +134,7 @@ export function Studio({ initialTemplate, initialDemo }: { initialTemplate: Temp
       document.fonts.add(font);
       update("font", font.family);
     } catch {
-      if (version === uploadVersions.current.font) setError("The font could not be loaded.");
+      if (version === uploadVersions.current.font) setError(text.errors.fontLoad);
     } finally {
       setPendingUploads((count) => count - 1);
     }
@@ -138,15 +148,15 @@ export function Studio({ initialTemplate, initialDemo }: { initialTemplate: Temp
     setError("");
     setPendingUploads((count) => count + 1);
     try {
-      if (file.size > 250_000) throw new Error("Choose a CSV file under 250 KB.");
-      const imported = parseRecipients(await file.text());
+      if (file.size > 250_000) throw new Error(text.errors.csvSize);
+      const imported = parseRecipients(await file.text(), locale);
       if (version !== uploadVersions.current.csv) return;
       setRecipients(imported);
       setPreviewIndex(0);
       setDemo(false);
       setProgress("");
     } catch (problem) {
-      if (version === uploadVersions.current.csv) setError(problem instanceof Error ? problem.message : "Unable to read this CSV.");
+      if (version === uploadVersions.current.csv) setError(problem instanceof Error ? problem.message : text.errors.csvRead);
     } finally {
       setPendingUploads((count) => count - 1);
     }
@@ -160,33 +170,33 @@ export function Studio({ initialTemplate, initialDemo }: { initialTemplate: Temp
     const batch = recipients.length ? recipients : [{ name: data.recipient.trim() }];
     if (!data.institution.trim() || !data.title.trim() || batch.some((person) => !person.name ||
       !isDate(person.date || data.date))) {
-      setError("Enter an institution, title, recipient name and valid award date for each certificate.");
+      setError(text.errors.required);
       return;
     }
     if (verification && !/^[0-9a-f]{64}$/.test(key.trim())) {
-      setError("Enter the 64-character issuer key to register verification records.");
+      setError(text.errors.key);
       return;
     }
 
     setBusy(true);
-    setProgress("Preparing export…");
+    setProgress(text.preparing);
     const prior = attempt.current;
     const records = verification && prior?.data === data && prior.recipients === recipients
       ? prior.records : batch.map(createRecord);
     if (verification) attempt.current = { data, recipients, records };
     try {
       const file = await createDownloads(data, batch, records, format, verification ? location.origin : null,
-        (done) => setProgress(`Rendered ${done} of ${batch.length}`));
+        (done) => setProgress(interpolate(text.rendering, { done, total: batch.length })), locale);
       if (verification) {
-        setProgress("Registering verification records…");
+        setProgress(text.registering);
         const response = await fetch("/api/certificates", {
           method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${key.trim()}` },
           body: JSON.stringify(records),
         });
-        const result = await response.json();
         if (!response.ok) {
+          const reasons: Record<number, string> = { 403: text.errors.denied, 409: text.errors.conflict, 503: text.errors.unavailable };
           if (response.status === 409) attempt.current = null;
-          throw new Error(result.error || "Could not register verification records.");
+          throw new Error(reasons[response.status] ?? text.errors.register);
         }
       }
       const url = URL.createObjectURL(file.blob);
@@ -197,9 +207,9 @@ export function Studio({ initialTemplate, initialDemo }: { initialTemplate: Temp
       link.click();
       link.remove();
       setTimeout(() => URL.revokeObjectURL(url), 30_000);
-      setProgress(`Download ready · ${batch.length} ${batch.length === 1 ? "certificate" : "certificates"}`);
+      setProgress(interpolate(text.ready, { count: batch.length }));
     } catch (problem) {
-      setError(problem instanceof Error ? problem.message : "Could not generate certificates.");
+      setError(problem instanceof Error && Object.values(text.errors).includes(problem.message) ? problem.message : text.errors.export);
       setProgress("");
     } finally {
       setBusy(false);
@@ -208,103 +218,109 @@ export function Studio({ initialTemplate, initialDemo }: { initialTemplate: Temp
 
   return <main className="studio-shell">
     <div className="studio-heading">
-      <div><p className="eyebrow"><Layers3 size={15} /> Certificate studio</p><h1>Build your certificate.</h1><p>Design, personalise and export in one workspace.</p></div>
-      <Button type="button" variant="outline" onClick={loadSample} disabled={busy}><Sparkles /> Load sample</Button>
+      <div><p className="eyebrow"><Layers3 size={15} /> {text.studio}</p><h1>{text.heading}</h1><p>{text.description}</p></div>
+      <Button type="button" variant="outline" onClick={loadSample} disabled={busy}><Sparkles /> {text.loadSample}</Button>
     </div>
     <form className="studio-grid" onSubmit={download}>
       <fieldset className="studio-controls" disabled={busy}>
-        <legend className="sr-only">Certificate settings</legend>
-        <div className="studio-tabs" role="group" aria-label="Editor sections">
-          {([{ id: "content", label: "Content", icon: PenLine }, { id: "design", label: "Design", icon: Palette },
-            { id: "recipients", label: "Recipients", icon: Users }] as const).map(({ id, label, icon: Icon }) =>
-            <button type="button" key={id} aria-pressed={tab === id} onClick={() => setTab(id)}><Icon size={15} />{label}</button>)}
+        <legend className="sr-only">{text.settings}</legend>
+        <div className="studio-tabs" role="group" aria-label={text.sections}>
+          {([{ id: "content", icon: PenLine }, { id: "design", icon: Palette },
+            { id: "recipients", icon: Users }] as const).map(({ id, icon: Icon }) =>
+            <button type="button" key={id} aria-pressed={tab === id} onClick={() => setTab(id)}><Icon size={15} />{text[id]}</button>)}
         </div>
-        {tab === "content" && <Section icon={<PenLine size={17} />} title="Certificate details">
-          {fields.slice(0, 3).map(([field, label, placeholder, limit]) => <Field key={field} label={label}>
-            <Input value={data[field]} placeholder={placeholder} maxLength={limit}
+        {tab === "content" && <Section icon={<PenLine size={17} />} title={text.details}>
+          {fields.slice(0, 3).map(([field, limit]) => <Field key={field} label={text[field]}>
+            <Input dir="auto" value={data[field]} placeholder={sample[field]} maxLength={limit}
               disabled={field === "recipient" && !!recipients.length} onChange={(event) => update(field, event.target.value)} />
           </Field>)}
-          <Field label="Achievement"><textarea value={data.achievement} maxLength={220} placeholder="Describe what the recipient achieved."
+          <Field label={text.achievement}><textarea dir="auto" value={data.achievement} maxLength={220} placeholder={text.achievementHint}
             onChange={(event) => update("achievement", event.target.value)} /></Field>
-          <Field label="Date awarded"><Input type="date" value={data.date} onChange={(event) => update("date", event.target.value)} /></Field>
-          {fields.slice(3).map(([field, label, placeholder, limit]) => <Field key={field} label={label}>
-            <Input value={data[field]} placeholder={placeholder} maxLength={limit} onChange={(event) => update(field, event.target.value)} />
+          <Field label={text.date}><Input type="date" value={data.date} onChange={(event) => update("date", event.target.value)} /></Field>
+          {fields.slice(3).map(([field, limit]) => <Field key={field} label={text[field]}>
+            <Input dir="auto" value={data[field]} placeholder={sample[field]} maxLength={limit} onChange={(event) => update(field, event.target.value)} />
           </Field>)}
         </Section>}
-        {tab === "design" && <Section icon={<Palette size={17} />} title="Design settings">
-          <Field label="Template"><select value={data.template} onChange={(event) => setData(withTemplate(data, event.target.value as Template))}>
-            {Object.entries(templates).map(([id, template]) => <option key={id} value={id}>{template.name}</option>)}
+        {tab === "design" && <Section icon={<Palette size={17} />} title={text.designSettings}>
+          <Field label={text.template}><select value={data.template} onChange={(event) => {
+            const chosen = event.target.value;
+            if (isTemplate(chosen)) setData((previous) => withTemplate(previous, chosen));
+          }}>
+            {Object.entries(templates).map(([id, template]) => <option key={id} value={id}>{template.name[locale]}</option>)}
           </select></Field>
           <div className="color-fields">
-            <Field label="Ink colour"><input type="color" value={data.ink} onChange={(event) => update("ink", event.target.value)} /></Field>
-            <Field label="Paper colour"><input type="color" value={data.paper} onChange={(event) => update("paper", event.target.value)} /></Field>
+            <Field label={text.ink}><input type="color" value={data.ink} onChange={(event) => update("ink", event.target.value)} /></Field>
+            <Field label={text.paper}><input type="color" value={data.paper} onChange={(event) => update("paper", event.target.value)} /></Field>
           </div>
           {(["logo", "signature", "background"] as const).map((field) => <div key={field} className="file-field">
-            <Field label={`Upload ${field}`}><Input type="file" accept={imageTypes.join(",")} onChange={(event) => void uploadImage(event, field)} /></Field>
-            {data[field] && <Button type="button" variant="ghost" size="icon" aria-label={`Remove ${field}`}
+            <Field label={text.upload[field]}><Input type="file" accept={imageTypes.join(",")} onChange={(event) => void uploadImage(event, field)} /></Field>
+            {data[field] && <Button type="button" variant="ghost" size="icon" aria-label={text.remove[field]}
               onClick={() => { uploadVersions.current[field]++; update(field, undefined); }}><X /></Button>}
           </div>)}
           <div className="file-field">
-            <Field label="Upload a custom font"><Input type="file" accept=".woff,.woff2,.ttf,.otf" onChange={(event) => void uploadFont(event)} /></Field>
-            {data.font && <Button type="button" variant="ghost" size="icon" aria-label="Remove custom font" onClick={() => {
+            <Field label={text.font}><Input type="file" accept=".woff,.woff2,.ttf,.otf" onChange={(event) => void uploadFont(event)} /></Field>
+            {data.font && <Button type="button" variant="ghost" size="icon" aria-label={text.removeFont} onClick={() => {
               uploadVersions.current.font++;
               if (fontFace.current) document.fonts.delete(fontFace.current);
               fontFace.current = null;
               update("font", "");
             }}><X /></Button>}
           </div>
-          <p className="field-note"><ImagePlus size={15} /> Image and font uploads stay in this tab.</p>
+          <p className="field-note"><ImagePlus size={15} /> {text.localAssets}</p>
         </Section>}
-        {tab === "recipients" && <Section icon={<Users size={17} />} title="Bulk recipients">
-          <p className="field-note">Import up to {MAX_RECIPIENTS} recipients. Include a <code>name</code> column and optional <code>achievement</code> and <code>date</code> columns.</p>
-          <Field label="Import CSV"><Input type="file" accept=".csv,text/csv" onChange={(event) => void importCsv(event)} /></Field>
+        {tab === "recipients" && <Section icon={<Users size={17} />} title={text.bulk}>
+          <p className="field-note">{interpolate(text.csvHint, { max: MAX_RECIPIENTS, name: "name", achievement: "achievement", date: "date" })}</p>
+          <Field label={text.csv}><Input type="file" accept=".csv,text/csv" onChange={(event) => void importCsv(event)} /></Field>
           <div className="sample-actions">
             <Button type="button" variant="outline" onClick={() => {
               uploadVersions.current.csv++;
-              setRecipients(sampleRecipients); setPreviewIndex(0); setDemo(true); setVerification(false); setKey(""); setError(""); setProgress("");
+              setRecipients(sampleBatch(locale)); setPreviewIndex(0); setDemo(true); setVerification(false); setKey(""); setError(""); setProgress("");
               setData((previous) => ({
                 ...previous,
                 institution: previous.institution || sample.institution, date: previous.date || sample.date,
                 achievement: previous.achievement || sample.achievement,
               }));
-            }}><FileSpreadsheet /> Sample batch</Button>
-            <a href="/examples/recipients.csv" download>Example CSV <ArrowUpRight size={14} /></a>
+            }}><FileSpreadsheet /> {text.sampleBatch}</Button>
+            <a href="/examples/recipients.csv" download>{text.example} <ArrowUpRight className="inline-direction" size={14} /></a>
           </div>
           {recipients.length > 0 && <>
-            <Field label="Preview recipient"><select value={previewIndex} onChange={(event) => setPreviewIndex(Number(event.target.value))}>
+            <Field label={text.previewRecipient}><select value={previewIndex} onChange={(event) => setPreviewIndex(Number(event.target.value))}>
               {recipients.map((person, index) => <option value={index} key={index}>{index + 1}. {person.name}</option>)}
             </select></Field>
             <Button type="button" variant="ghost" onClick={() => {
               uploadVersions.current.csv++; setRecipients([]); setPreviewIndex(0); setProgress("");
-            }}><X /> Clear recipients</Button>
+            }}><X /> {text.clear}</Button>
           </>}
         </Section>}
       </fieldset>
       <div className="preview-column">
         <section className="preview-panel" aria-labelledby="preview-heading">
-          <div className="preview-bar"><h2 id="preview-heading"><span /> Live preview</h2><p>{demo ? "Demo" : templates[data.template].name} <b>·</b> A4 landscape</p></div>
+          <div className="preview-bar"><h2 id="preview-heading"><span /> {text.preview}</h2><p>{demo ? text.demo : templates[data.template].name[locale]} <b>·</b> {text.a4}</p></div>
           <div className="preview-mat">
             <canvas ref={canvas} width="1200" height="850" role="img"
-              aria-label={`${data.title || "Certificate"} for ${previewName || "Recipient Name"} from ${data.institution || "Institution Name"}`} />
+              aria-label={interpolate(text.ariaPreview, {
+                title: data.title || labels.title, recipient: previewName || labels.recipient,
+                institution: data.institution || labels.institution,
+              })} />
           </div>
-          <div className="preview-foot"><Type size={15} /> Print at A4 landscape <span>{count} {count === 1 ? "recipient" : "recipients"}</span></div>
+          <div className="preview-foot"><Type size={15} /> {text.print} <span>{interpolate(text.count, { count })}</span></div>
         </section>
         <fieldset className="export-panel" disabled={busy}>
-          <legend className="sr-only">Export options</legend>
+          <legend className="sr-only">{text.export}</legend>
           <label className="verify-option"><input type="checkbox" checked={verification} onChange={(event) => setVerification(event.target.checked)} />
-            <ScanLine size={17} /> Enable QR verification
+            <ScanLine size={17} /> {text.enableQr}
           </label>
           {verification && <div className="issuer">
-            <Field label="Issuer key"><Input type="password" value={key} onChange={(event) => setKey(event.target.value)} autoComplete="off" spellCheck={false} /></Field>
-            <p>Requires a configured server and issuer key. Verification shares the certificate ID.</p>
+            <Field label={text.key}><Input dir="ltr" type="password" value={key} onChange={(event) => setKey(event.target.value)} autoComplete="off" spellCheck={false} /></Field>
+            <p>{text.keyHint}</p>
           </div>}
-          <div className="export-actions"><Field label="File format"><select value={format} onChange={(event) => setFormat(event.target.value as ExportFormat)}>
-            <option value="pdf">PDF · Print-ready</option><option value="png">PNG · 3600 × 2550</option>
+          <div className="export-actions"><Field label={text.format}><select value={format} onChange={(event) => setFormat(event.target.value as ExportFormat)}>
+            <option value="pdf">{text.pdf}</option><option value="png">{text.png}</option>
           </select></Field>
-            <Button type="submit" disabled={pendingUploads > 0}><ArrowDownToLine /> Download {count > 1 ? "ZIP" : format.toUpperCase()}</Button>
+            <Button type="submit" disabled={pendingUploads > 0}><ArrowDownToLine /> {interpolate(text.download, { format: count > 1 ? "ZIP" : format.toUpperCase() })}</Button>
           </div>
           {error && <p className="error-message" role="alert">{error}</p>}
-          <p className="progress-message" role="status">{pendingUploads > 0 ? "Reading uploads…" : progress && <>{!busy && <Check size={16} />}{progress}</>}</p>
+          <p className="progress-message" role="status">{pendingUploads > 0 ? text.reading : progress && <>{!busy && <Check size={16} />}{progress}</>}</p>
         </fieldset>
       </div>
     </form>

@@ -3,7 +3,7 @@
 import { Moon, Sun } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
-export function ThemeToggle() {
+export function ThemeToggle({ label }: { label: string }) {
   function toggleTheme() {
     const root = document.documentElement;
     const dark = root.dataset.theme === "dark" ||
@@ -13,7 +13,7 @@ export function ThemeToggle() {
     document.cookie = `theme=${theme}; Path=/; Max-Age=31536000; SameSite=Lax${location.protocol === "https:" ? "; Secure" : ""}`;
   }
 
-  return <Button type="button" variant="outline" size="icon" aria-label="Switch color theme" onClick={toggleTheme}>
+  return <Button type="button" variant="outline" size="icon" aria-label={label} onClick={toggleTheme}>
     <Moon className="dark:hidden" /><Sun className="hidden dark:block" />
   </Button>;
 }
